@@ -135,7 +135,11 @@ def notificacions_mes(request, mes, format=None, alumne_id=None):
             "materia": str(f.impartir.horari.assignatura),
             "hora": str(f.impartir.horari.hora),
             "professor": str(f.professor),
-            "text": "Falta d'assistència" if str(f.estat) == "Falta" else "Retard",
+            "text": {
+                "F": "Falta d'assistència",
+                "R": "Retard",
+                "J": "Falta justificada",
+            }[f.estat.codi_estat],
             "tipus": str(f.estat),
         }
         for f in faltes_assistencia
