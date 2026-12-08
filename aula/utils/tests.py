@@ -1,26 +1,148 @@
-"""
-This file demonstrates two different styles of tests (one doctest and one
-unittest). These will both pass when you run "manage.py test".
+import csv
+from io import StringIO
+from unittest.mock import patch
 
-Replace these with more appropriate tests for your application.
-"""
-
+from django.contrib.auth.models import Group, User
 from django.test import TestCase
+from django.urls import resolve, reverse
+
+from aula.utils.consultes import (
+    CONSULTES_REGISTRY,
+    _query_imparticions_estat_aula,
+    _unique_emails,
+)
 
 
-class SimpleTest(TestCase):
-    def test_basic_addition(self):
-        """
-        Tests that 1 + 1 always equals 2.
-        """
-        self.failUnlessEqual(1 + 1, 2)
+class ConsultesViewsTestCase(TestCase):
+    def setUp(self):
+        self.direccio_group = Group.objects.create(name="direcció")
+        self.professors_group = Group.objects.create(name="professors")
 
+        self.user_direccio = User.objects.create_user(
+            username="dir_user",
+            password="secret123",
+            first_name="Direccio",
+            last_name="User",
+        )
+        self.user_direccio.groups.add(self.direccio_group)
 
-__test__ = {
-    "doctest": """
-Another way to test that 1 + 1 is equal to 2.
+        self.user_professor = User.objects.create_user(
+            username="prof_user",
+            password="secret123",
+            first_name="Profe",
+            last_name="SenseFoto",
+        )
+        self.user_professor.groups.add(self.professors_group)
 
->>> 1 + 1 == 2
-True
-"""
-}
+        self.user_plain = User.objects.create_user(
+            username="plain_user",
+            password="secret123",
+            first_name="Plain",
+            last_name="User",
+        )
+
+    def test_registry_has_expected_consultes(self):
+        self.assertEqual(len(CONSULTES_REGISTRY), 10)
+        self.assertIn("imparticions_estat_aula", CONSULTES_REGISTRY)
+
+    def test_requested_csv_headers_and_title(self):
+        for slug in (
+            "connexions_portal_alumnes_responsables",
+            "contactes_alumnes_responsables",
+            "passa_llista_i_faltes_per_alumne",
+            "guardies_realitzades_professorat",
+        ):
+            self.assertNotIn("curs", CONSULTES_REGISTRY[slug]["headers"])
+
+        guardies = CONSULTES_REGISTRY["guardies_realitzades_professorat"]
+        self.assertNotIn("nivell", guardies["headers"])
+        self.assertIn("Guàrdies", guardies["title"])
+        self.assertEqual(CONSULTES_REGISTRY["info_activitats_sortides"]["headers"][4], "lloc")
+        self.assertNotIn(
+            "curs", CONSULTES_REGISTRY["actuacions_alumnes_fins_avui"]["headers"]
+        )
+
+    def test_contact_emails_are_split_and_deduplicated(self):
+        result = _unique_emails(
+            [
+                "carmen@example.com; shared@example.com",
+                "shared@example.com, FAMILY@example.com",
+                " family@example.com ",
+            ]
+        )
+        self.assertEqual(
+            result,
+            "carmen@example.com; shared@example.com; FAMILY@example.com",
+        )
+
+    def test_aula_cleaning_export_excludes_unchecked_rows(self):
+        self.assertNotIn(
+            "id", CONSULTES_REGISTRY["imparticions_estat_aula"]["headers"]
+        )
+
+        with patch("aula.utils.consultes.Impartir.objects") as impartir_objects:
+            queryset = impartir_objects.filter.return_value
+            queryset.exclude.return_value.select_related.return_value.order_by.return_value = []
+
+            rows = _query_imparticions_estat_aula()
+
+        self.assertEqual(rows, [])
+        self.assertIs(
+            impartir_objects.filter.call_args.kwargs["estat_neteja_aula__isnull"],
+            False,
+        )
+        queryset.exclude.assert_called_once_with(estat_neteja_aula="")
+
+    def test_consultes_route_uses_its_own_menu_segment(self):
+        route = resolve(reverse("administracio__consultes__llista"))
+        self.assertEqual(route.url_name.split("__")[1], "consultes")
+
+    def test_list_requires_login(self):
+        url = reverse("administracio__consultes__llista")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+
+    def test_list_requires_group_direccio(self):
+        self.client.login(username="plain_user", password="secret123")
+        url = reverse("administracio__consultes__llista")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 404)
+
+    def test_list_for_direccio_shows_consultes(self):
+        self.client.login(username="dir_user", password="secret123")
+        url = reverse("administracio__consultes__llista")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Consultes")
+        self.assertContains(response, "Professorat sense foto")
+
+    def test_export_invalid_slug_returns_404(self):
+        self.client.login(username="dir_user", password="secret123")
+        url = reverse(
+            "administracio__consultes__exporta",
+            kwargs={"consulta_slug": "no_existeix"},
+        )
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 404)
+
+    def test_export_professorat_sense_foto_returns_csv(self):
+        self.client.login(username="dir_user", password="secret123")
+        url = reverse(
+            "administracio__consultes__exporta",
+            kwargs={"consulta_slug": "professorat_sense_foto"},
+        )
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/csv", response["Content-Type"])
+        self.assertIn("attachment; filename=", response["Content-Disposition"])
+
+        content = response.content.decode("utf-8")
+        reader = csv.DictReader(StringIO(content))
+        rows = list(reader)
+
+        self.assertEqual(reader.fieldnames, ["nom_professor"])
+        self.assertTrue(
+            any("Profe Sensefoto" in row["nom_professor"] for row in rows),
+            "El CSV hauria d'incloure el professor sense foto.",
+        )

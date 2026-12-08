@@ -627,6 +627,13 @@ def calcula_menu(user, path, sessioImpersonada, request):
                     ),
                 ),
                 (
+                    "Consultes",
+                    "administracio__consultes__llista",
+                    di,
+                    None,
+                    None,
+                ),
+                (
                     "Reset Passwd",
                     "administracio__professorat__reset_passwd",
                     di,
