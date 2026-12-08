@@ -5,6 +5,8 @@ from aula.utils.views import (
     blanc,
     calendariDevelop,
     carregaInicial,
+    consultes_export,
+    consultes_list,
     estadistiques,
     initDB,
     pagamentOnLine,
@@ -27,5 +29,15 @@ urlpatterns = [
         r"^calendariDevelop/$", calendariDevelop, name="help__calendari__calendari"
     ),
     re_path(r"^opcionsSincro/$", blanc, name="administracio__sincronitza__blanc"),
+    re_path(
+        r"^opcionsSincro/consultes/$",
+        consultes_list,
+        name="administracio__consultes__llista",
+    ),
+    re_path(
+        r"^opcionsSincro/consultes/exporta/(?P<consulta_slug>[a-z0-9_-]+)/$",
+        consultes_export,
+        name="administracio__consultes__exporta",
+    ),
     re_path(r"^initDB/$", initDB, name="administracio__init__inicialitzaDB"),
 ]

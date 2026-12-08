@@ -12,7 +12,7 @@ from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import Group
 from django.db.models import Q
 from django.http import HttpResponseRedirect
-from django.http.response import Http404, JsonResponse
+from django.http.response import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -27,6 +27,11 @@ from aula.settings import CUSTOM_GRUPS_PODEN_VEURE_FOTOS
 from aula.utils import tools
 from aula.utils.decorators import group_required
 from aula.utils.forms import initDBForm
+from aula.utils.consultes import (
+    CONSULTES_REGISTRY,
+    generate_csv_response,
+    get_consultes_for_menu,
+)
 from aula.utils.tools import (
     calculate_my_time_off,
     executaAmbOSenseThread,
@@ -485,6 +490,46 @@ def blanc(request):
         "blanc.html",
         {},
     )
+
+
+@login_required
+@group_required(["direcció"])
+def consultes_list(request):
+    menuCTX = [
+        (
+            consulta["url"],
+            consulta["title"],
+        )
+        for consulta in get_consultes_for_menu()
+    ]
+    return render(
+        request,
+        "report.html",
+        {
+            "head": "Consultes",
+            "menuCTX": menuCTX,
+            "report": [],
+        },
+    )
+
+
+@login_required
+@group_required(["direcció"])
+def consultes_export(request, consulta_slug):
+    config = CONSULTES_REGISTRY.get(consulta_slug)
+    if config is None:
+        raise Http404()
+
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    filename = "consulta_{0}_{1}.csv".format(
+        consulta_slug,
+        datetime.now().strftime("%Y%m%d_%H%M%S"),
+    )
+    response["Content-Disposition"] = 'attachment; filename="{0}"'.format(filename)
+
+    rows = config["builder"]()
+    generate_csv_response(response, config["headers"], rows)
+    return response
 
 
 def allow_private_files(private_file):
