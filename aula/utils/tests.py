@@ -1,4 +1,6 @@
 import csv
+from datetime import datetime
+from datetime import timezone as dt_timezone
 from io import StringIO
 from unittest.mock import patch
 
@@ -8,7 +10,13 @@ from django.urls import resolve, reverse
 
 from aula.utils.consultes import (
     CONSULTES_REGISTRY,
+    _query_actuacions_alumnes_fins_avui,
+    _query_alumnat_sense_foto,
+    _query_alumnes_assistents_avui,
+    _query_connexions_portal_alumnes_responsables,
+    _query_contactes_alumnes_responsables,
     _query_imparticions_estat_aula,
+    _query_passa_llista_i_faltes_per_alumne,
     _unique_emails,
 )
 
@@ -42,8 +50,27 @@ class ConsultesViewsTestCase(TestCase):
         )
 
     def test_registry_has_expected_consultes(self):
-        self.assertEqual(len(CONSULTES_REGISTRY), 10)
+        self.assertEqual(len(CONSULTES_REGISTRY), 11)
         self.assertIn("imparticions_estat_aula", CONSULTES_REGISTRY)
+        self.assertIn("alumnes_assistents_avui", CONSULTES_REGISTRY)
+
+    def test_students_attending_today_query_filters_date_and_attendance_states(self):
+        avui = datetime(2026, 12, 9, 12, 0, tzinfo=dt_timezone.utc)
+        with patch(
+            "aula.utils.consultes.timezone.now", return_value=avui
+        ), patch("aula.utils.consultes.Alumne.objects") as alumne_objects:
+            alumne_objects.filter.return_value.select_related.return_value.annotate.return_value = []
+            rows = _query_alumnes_assistents_avui()
+
+        self.assertEqual(rows, [])
+        filters = alumne_objects.filter.call_args.kwargs
+        self.assertEqual(
+            filters["controlassistencia__impartir__dia_impartir"], avui.date()
+        )
+        self.assertEqual(
+            filters["controlassistencia__estat__codi_estat__in"], ("P", "R", "O")
+        )
+        self.assertIs(filters["data_baixa__isnull"], True)
 
     def test_requested_csv_headers_and_title(self):
         for slug in (
@@ -51,6 +78,7 @@ class ConsultesViewsTestCase(TestCase):
             "contactes_alumnes_responsables",
             "passa_llista_i_faltes_per_alumne",
             "guardies_realitzades_professorat",
+            "alumnes_assistents_avui",
         ):
             self.assertNotIn("curs", CONSULTES_REGISTRY[slug]["headers"])
 
@@ -92,6 +120,61 @@ class ConsultesViewsTestCase(TestCase):
             False,
         )
         queryset.exclude.assert_called_once_with(estat_neteja_aula="")
+
+    def test_student_exports_exclude_withdrawn_students(self):
+        with patch(
+            "aula.utils.consultes.Alumne.objects"
+        ) as alumne_objects, patch(
+            "aula.utils.consultes.LoginUsuari.objects"
+        ) as login_objects:
+            alumne_objects.filter.return_value.select_related.return_value.prefetch_related.return_value = []
+            login_objects.filter.return_value.values.return_value.annotate.return_value = []
+            _query_connexions_portal_alumnes_responsables()
+        self.assertIs(
+            alumne_objects.filter.call_args.kwargs["data_baixa__isnull"], True
+        )
+
+        with patch("aula.utils.consultes.Alumne.objects") as alumne_objects:
+            alumne_objects.filter.return_value.select_related.return_value.prefetch_related.return_value = []
+            _query_contactes_alumnes_responsables()
+        self.assertIs(
+            alumne_objects.filter.call_args.kwargs["data_baixa__isnull"], True
+        )
+
+        with patch("aula.utils.consultes.Actuacio.objects") as actuacio_objects:
+            actuacio_objects.filter.return_value.select_related.return_value.order_by.return_value = []
+            _query_actuacions_alumnes_fins_avui()
+        self.assertIs(
+            actuacio_objects.filter.call_args.kwargs[
+                "alumne__data_baixa__isnull"
+            ],
+            True,
+        )
+
+        with patch(
+            "aula.utils.consultes.ControlAssistencia.objects"
+        ) as control_objects, patch(
+            "aula.utils.consultes.Alumne.objects"
+        ) as alumne_objects:
+            control_objects.filter.return_value.values.return_value.annotate.return_value = []
+            alumne_objects.filter.return_value.select_related.return_value = []
+            _query_passa_llista_i_faltes_per_alumne()
+        self.assertIs(
+            control_objects.filter.call_args.kwargs[
+                "alumne__data_baixa__isnull"
+            ],
+            True,
+        )
+        self.assertIs(
+            alumne_objects.filter.call_args.kwargs["data_baixa__isnull"], True
+        )
+
+        with patch("aula.utils.consultes.Alumne.objects") as alumne_objects:
+            alumne_objects.filter.return_value.select_related.return_value = []
+            _query_alumnat_sense_foto()
+        self.assertIs(
+            alumne_objects.filter.call_args.kwargs["data_baixa__isnull"], True
+        )
 
     def test_consultes_route_uses_its_own_menu_segment(self):
         route = resolve(reverse("administracio__consultes__llista"))

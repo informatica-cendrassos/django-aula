@@ -178,9 +178,10 @@ def _query_contactes_alumnes_responsables():
 
 def _query_actuacions_alumnes_fins_avui():
     avui = timezone.now().date()
-    actuacions = Actuacio.objects.filter(moment_actuacio__date__lte=avui).select_related(
-        "alumne__grup__curs__nivell", "professional"
-    )
+    actuacions = Actuacio.objects.filter(
+        moment_actuacio__date__lte=avui,
+        alumne__data_baixa__isnull=True,
+    ).select_related("alumne__grup__curs__nivell", "professional")
 
     rows = []
     for actuacio in actuacions.order_by("moment_actuacio"):
@@ -205,7 +206,11 @@ def _query_actuacions_alumnes_fins_avui():
 def _query_passa_llista_i_faltes_per_alumne():
     stats = {
         row["alumne_id"]: row
-        for row in ControlAssistencia.objects.values("alumne_id").annotate(
+        for row in ControlAssistencia.objects.filter(
+            alumne__data_baixa__isnull=True
+        )
+        .values("alumne_id")
+        .annotate(
             n_controls_total=Count("id"),
             n_passa_llista=Count(
                 "id", filter=Q(impartir__professor_passa_llista__isnull=False)
@@ -232,6 +237,27 @@ def _query_passa_llista_i_faltes_per_alumne():
                 ),
             }
         )
+        rows.append(row)
+
+    return rows
+
+
+def _query_alumnes_assistents_avui():
+    avui = timezone.now().date()
+    alumnes = (
+        Alumne.objects.filter(
+            data_baixa__isnull=True,
+            controlassistencia__impartir__dia_impartir=avui,
+            controlassistencia__estat__codi_estat__in=("P", "R", "O"),
+        )
+        .select_related("grup__curs__nivell")
+        .annotate(n_classes_assistides=Count("controlassistencia", distinct=True))
+    )
+
+    rows = []
+    for alumne in alumnes:
+        row = _alumne_base(alumne, include_curs=False)
+        row["n_classes_assistides"] = alumne.n_classes_assistides
         rows.append(row)
 
     return rows
@@ -392,9 +418,10 @@ def _query_professorat_sense_foto():
 
 
 def _query_alumnat_sense_foto():
-    alumnes = Alumne.objects.filter(Q(foto__isnull=True) | Q(foto="")).select_related(
-        "grup__curs__nivell"
-    )
+    alumnes = Alumne.objects.filter(
+        Q(foto__isnull=True) | Q(foto=""),
+        data_baixa__isnull=True,
+    ).select_related("grup__curs__nivell")
     tutors = Tutor.objects.select_related("professor", "grup")
     tutors_per_grup = {}
     for tutor in tutors:
@@ -554,6 +581,17 @@ CONSULTES_REGISTRY = {
             "n_passa_llista",
             "n_faltes_justificades",
             "n_faltes_injustificades",
+        ],
+    },
+    "alumnes_assistents_avui": {
+        "title": "Alumnes que han assistit avui a classe",
+        "builder": _query_alumnes_assistents_avui,
+        "headers": [
+            "ralc",
+            "nom",
+            "cognoms",
+            "grup",
+            "n_classes_assistides",
         ],
     },
     "info_activitats_sortides": {
