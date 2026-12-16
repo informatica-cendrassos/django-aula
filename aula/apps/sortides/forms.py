@@ -51,6 +51,36 @@ class PagamentEfectiuForm(forms.Form):
         return data_hora
 
 
+class RetornarPagamentForm(forms.Form):
+    alumne = forms.CharField(
+        disabled=True,
+        label="Alumne/a",
+        required=True,
+        widget=forms.Textarea(attrs={"cols": 40, "rows": 1}),
+    )
+    sortida = forms.CharField(
+        disabled=True,
+        label="Activitat",
+        widget=forms.Textarea(attrs={"cols": 40, "rows": 1}),
+        required=True,
+    )
+    preu = forms.CharField(disabled=True, label="Preu(€)", required=True)
+    codi_pagament = forms.CharField(
+        disabled=True, label="Codi Pagament", required=True
+    )
+    motiu_devolucio = forms.CharField(
+        label="Motiu de la devolució",
+        required=True,
+        widget=forms.Textarea(attrs={"cols": 40, "rows": 3}),
+    )
+
+    def clean_motiu_devolucio(self):
+        motiu = self.cleaned_data["motiu_devolucio"]
+        if not motiu or len(motiu.strip()) == 0:
+            raise ValidationError("El motiu de la devolució és obligatori")
+        return motiu
+
+
 TIPUS_INIT = Sortida.TIPUS_PAGAMENT_CHOICES
 TIPUS_CHOICES = []
 if not settings.CUSTOM_SORTIDES_PAGAMENT_ONLINE:
