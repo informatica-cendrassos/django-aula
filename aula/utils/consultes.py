@@ -1,8 +1,8 @@
 import csv
 import re
-from datetime import timedelta
+from datetime import time, timedelta
 
-from django.db.models import Count, Max, Q
+from django.db.models import Count, F, Max, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -261,6 +261,54 @@ def _query_alumnes_assistents_avui():
         rows.append(row)
 
     return rows
+
+
+def _query_retards_primera_hora():
+    avui = timezone.now().date()
+    franges = Q(impartir__horari__hora__nom_franja="1a HORA") | Q(
+        impartir__horari__hora__hora_inici=time(14, 50),
+        impartir__horari__hora__hora_fi=time(15, 50),
+    )
+    controls = (
+        ControlAssistencia.objects.filter(
+            franges,
+            estat__codi_estat="R",
+            alumne__data_baixa__isnull=True,
+            impartir__dia_impartir__lte=avui,
+            impartir__dia_impartir__gte=F("alumne__grup__curs__data_inici_curs"),
+        )
+        .filter(impartir__dia_impartir__lte=F("alumne__grup__curs__data_fi_curs"))
+        .select_related(
+            "alumne__grup__curs",
+            "impartir__horari__assignatura",
+            "impartir__horari__hora",
+            "impartir__professor_passa_llista",
+        )
+        .order_by(
+            "-impartir__dia_impartir",
+            "alumne__grup__curs__nivell__ordre_nivell",
+            "alumne__grup__curs__nom_curs",
+            "alumne__grup__nom_grup",
+            "impartir__horari__hora__hora_inici",
+            "alumne__cognoms",
+            "alumne__nom",
+            "pk",
+        )
+    )
+    return [
+        {
+            "dia": _fmt_date(control.impartir.dia_impartir),
+            "grup": _text(control.alumne.grup),
+            "cognoms_i_nom": f"{control.alumne.cognoms}, {control.alumne.nom}",
+            "matèria": (
+                control.impartir.horari.assignatura.getLongName()
+                if control.impartir.horari.assignatura_id
+                else ""
+            ),
+            "professor_passa_llista": _text(control.impartir.professor_passa_llista),
+        }
+        for control in controls
+    ]
 
 
 def _query_info_activitats_sortides():
@@ -593,6 +641,11 @@ CONSULTES_REGISTRY = {
             "grup",
             "n_classes_assistides",
         ],
+    },
+    "retards_primera_hora": {
+        "title": "Retards a primera hora",
+        "builder": _query_retards_primera_hora,
+        "headers": ["dia", "grup", "cognoms_i_nom", "matèria", "professor_passa_llista"],
     },
     "info_activitats_sortides": {
         "title": "Fitxa completa d'activitats (sortides)",

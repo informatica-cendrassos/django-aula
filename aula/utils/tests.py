@@ -1,13 +1,22 @@
 import csv
-from datetime import datetime
+from datetime import date, datetime, time
 from datetime import timezone as dt_timezone
 from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.urls import resolve, reverse
 
+from aula.apps.alumnes.models import Alumne, Curs, Grup, Nivell
+from aula.apps.assignatures.models import Assignatura
+from aula.apps.horaris.models import DiaDeLaSetmana, FranjaHoraria, Horari
+from aula.apps.presencia.models import (
+    ControlAssistencia,
+    EstatControlAssistencia,
+    Impartir,
+)
+from aula.apps.usuaris.models import Professor
 from aula.utils.consultes import (
     CONSULTES_REGISTRY,
     _query_actuacions_alumnes_fins_avui,
@@ -17,8 +26,10 @@ from aula.utils.consultes import (
     _query_contactes_alumnes_responsables,
     _query_imparticions_estat_aula,
     _query_passa_llista_i_faltes_per_alumne,
+    _query_retards_primera_hora,
     _unique_emails,
 )
+from aula.utils.views import consultes_export
 
 
 class ConsultesViewsTestCase(TestCase):
@@ -50,9 +61,129 @@ class ConsultesViewsTestCase(TestCase):
         )
 
     def test_registry_has_expected_consultes(self):
-        self.assertEqual(len(CONSULTES_REGISTRY), 11)
+        self.assertEqual(len(CONSULTES_REGISTRY), 12)
         self.assertIn("imparticions_estat_aula", CONSULTES_REGISTRY)
         self.assertIn("alumnes_assistents_avui", CONSULTES_REGISTRY)
+        self.assertIn("retards_primera_hora", CONSULTES_REGISTRY)
+
+    def test_retards_primera_hora_in_school_year(self):
+        nivell = Nivell.objects.create(nom_nivell="ESO")
+        curs = Curs.objects.create(
+            nivell=nivell,
+            nom_curs="1",
+            nom_curs_complert="1 ESO",
+            data_inici_curs=date(2026, 9, 1),
+            data_fi_curs=date(2027, 6, 30),
+        )
+        grup = Grup.objects.create(curs=curs, nom_grup="A")
+        altre_grup = Grup.objects.create(curs=curs, nom_grup="B")
+        alumne, baixa = Alumne.objects.bulk_create([
+            Alumne(grup=grup, nom="Anna", cognoms="Serra", aruco_marker=1),
+            Alumne(grup=grup, nom="Pau", cognoms="Baixa", aruco_marker=2,
+                   data_baixa=date(2026, 10, 1)),
+        ])
+        dia = DiaDeLaSetmana.objects.create(
+            n_dia_uk=1, n_dia_ca=0, dia_2_lletres="DL",
+            dia_de_la_setmana="Dilluns", es_festiu=False,
+        )
+        mati = FranjaHoraria.objects.create(
+            nom_franja="1a HORA", hora_inici=time(8), hora_fi=time(9)
+        )
+        tarda = FranjaHoraria.objects.create(hora_inici=time(14, 50), hora_fi=time(15, 50))
+        altra = FranjaHoraria.objects.create(hora_inici=time(10), hora_fi=time(11))
+        assignatura = Assignatura.objects.create(codi_assignatura="MAT", nom_assignatura="Matemàtiques")
+        professor = Professor.objects.get(pk=self.user_professor.pk)
+        altre_alumne = Alumne.objects.create(
+            grup=altre_grup,
+            nom="Berta",
+            cognoms="Serra",
+            aruco_marker=3,
+        )
+        altre_horari = Horari.objects.create(
+            assignatura=assignatura,
+            professor=professor,
+            grup=altre_grup,
+            dia_de_la_setmana=dia,
+            hora=mati,
+            es_actiu=True,
+        )
+        horaris = [
+            Horari.objects.create(
+                assignatura=assignatura, professor=professor, grup=grup,
+                dia_de_la_setmana=dia, hora=franja, es_actiu=True,
+            )
+            for franja in (mati, tarda, altra)
+        ]
+        retard = EstatControlAssistencia.objects.create(codi_estat="R", nom_estat="Retard")
+        present = EstatControlAssistencia.objects.create(codi_estat="P", nom_estat="Present")
+        sessions = Impartir.objects.bulk_create([
+            Impartir(horari=horaris[0], dia_impartir=date(2026, 12, 15), professor_passa_llista=professor),
+            Impartir(horari=horaris[1], dia_impartir=date(2026, 12, 14), professor_passa_llista=professor),
+            Impartir(horari=horaris[0], dia_impartir=date(2026, 8, 31)),
+            Impartir(horari=horaris[0], dia_impartir=date(2026, 12, 16)),
+            Impartir(horari=horaris[2], dia_impartir=date(2026, 12, 15)),
+            Impartir(horari=horaris[0], dia_impartir=date(2026, 12, 13)),
+        ])
+        ControlAssistencia.objects.bulk_create([
+            ControlAssistencia(alumne=alumne, impartir=session, estat=retard)
+            for session in sessions[:5]
+        ] + [
+            ControlAssistencia(alumne=alumne, impartir=sessions[5], estat=present),
+            ControlAssistencia(alumne=baixa, impartir=sessions[0], estat=retard),
+        ])
+        sessio_altre_grup = Impartir.objects.create(
+            horari=altre_horari,
+            dia_impartir=date(2026, 12, 15),
+            professor_passa_llista=professor,
+        )
+        ControlAssistencia.objects.bulk_create(
+            [
+                ControlAssistencia(
+                    alumne=altre_alumne,
+                    impartir=sessio_altre_grup,
+                    estat=retard,
+                )
+            ]
+        )
+        with patch("aula.utils.consultes.timezone.now", return_value=datetime(2026, 12, 15, 12, tzinfo=dt_timezone.utc)):
+            rows = _query_retards_primera_hora()
+
+        self.assertEqual(
+            [row["dia"] for row in rows],
+            ["15/12/2026", "15/12/2026", "14/12/2026"],
+        )
+        self.assertEqual(
+            [row["grup"] for row in rows],
+            [str(grup), str(altre_grup), str(grup)],
+        )
+        self.assertEqual(rows[0]["cognoms_i_nom"], "Serra, Anna")
+        self.assertEqual(rows[0]["grup"], str(grup))
+        self.assertEqual(rows[0]["matèria"], "Matemàtiques")
+        self.assertEqual(rows[0]["professor_passa_llista"], str(professor))
+
+        url = reverse(
+            "administracio__consultes__exporta",
+            kwargs={"consulta_slug": "retards_primera_hora"},
+        )
+        request = RequestFactory().get(url)
+        request.user = self.user_direccio
+        with patch("aula.utils.consultes.timezone.now", return_value=datetime(2026, 12, 15, 12, tzinfo=dt_timezone.utc)):
+            response = consultes_export(request, consulta_slug="retards_primera_hora")
+        self.assertEqual(response.status_code, 200)
+        reader = csv.DictReader(StringIO(response.content.decode("utf-8")))
+        self.assertEqual(
+            reader.fieldnames,
+            ["dia", "grup", "cognoms_i_nom", "matèria", "professor_passa_llista"],
+        )
+        csv_rows = list(reader)
+        self.assertEqual(
+            [row["dia"] for row in csv_rows],
+            ["15/12/2026", "15/12/2026", "14/12/2026"],
+        )
+        self.assertEqual(
+            [row["grup"] for row in csv_rows],
+            [str(grup), str(altre_grup), str(grup)],
+        )
 
     def test_students_attending_today_query_filters_date_and_attendance_states(self):
         avui = datetime(2026, 12, 9, 12, 0, tzinfo=dt_timezone.utc)

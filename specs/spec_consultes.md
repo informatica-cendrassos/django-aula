@@ -272,6 +272,12 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - Excloure faltes (`F`, `J`), controls sense estat i alumnes de baixa.
   - Retornar una sola fila per alumne i comptar els controls d'assistència diferents del dia.
 
+### C12. Retards a primera hora
+
+- **Slug**: `retards_primera_hora`
+- **Camps CSV**: `dia`, `grup`, `cognoms_i_nom`, `matèria`, `professor_passa_llista`.
+- **Regles**: una fila per control amb estat `R` d'un alumne actiu, en la franja anomenada `1a HORA` o entre les 14:50 i les 15:50. La data ha de ser entre l'inici i la fi del curs del grup actual de l'alumne i no posterior a avui. Si manca alguna de les dues dates del curs, el control queda exclòs. Ordenació per dia descendent.
+
 ## 5. Requisits de dades i format CSV
 
 ### 5.1 Requisits comuns
@@ -363,6 +369,7 @@ Cada `builder(request)` retorna iterable de diccionaris per a CSV.
 9. **C09**: alumnes sense foto amb tutor concatenat si hi ha múltiples tutors.
 10. **C10**: columnes exactes i mapatge d'estat d'aula correcte.
 11. **C11**: només controls d'avui amb estat de presència; una fila per alumne i recompte correcte.
+12. **C12**: retards dins del curs i fins avui, només a les dues franges, amb dades i ordre correctes.
 
 ### 9.5 Tests de format CSV
 
@@ -378,7 +385,7 @@ Cada `builder(request)` retorna iterable de diccionaris per a CSV.
 ## 10. Criteris d'acceptació
 
 - Des d'Admin, un usuari de `direcció` veu l'opció `Consultes`.
-- La pantalla mostra les 11 consultes inicials.
+- La pantalla mostra les 12 consultes disponibles.
 - Cada consulta descarrega un CSV vàlid amb les columnes definides.
 - Permisos i validacions compleixen el patró del projecte.
 - La suite de tests nova/actualitzada passa amb `python manage.py test`.
