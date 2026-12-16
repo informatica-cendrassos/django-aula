@@ -2237,9 +2237,9 @@ def pagoEfectiu(request, pk):
     sortida = pagament.sortida
     preu = sortida.preu_per_alumne
     alumne = pagament.alumne
-    fEsGrupSecrretaria = request.user.groups.filter(name__in=["secretaria"]).exists()
+    fEsGrupSecretaria = user.groups.filter(name__in=["secretaria"]).exists()
 
-    potEntrar = fEsGrupSecrretaria
+    potEntrar = fEsGrupSecretaria
     if not potEntrar:
         raise Http404
 
@@ -2303,15 +2303,14 @@ def retornarPagament(request, pk):
     preu = sortida.preu_per_alumne
     alumne = pagament.alumne
     
-    # Verificar permisos: usuario debe estar en "sortides" Y "secretaria"
-    fEsGrupSortides = request.user.groups.filter(name__in=["sortides"]).exists()
-    fEsGrupSecretaria = request.user.groups.filter(name__in=["secretaria"]).exists()
+    # Verificar permisos: usuari ha d'estar a "sortides" i "secretaria"
+    fEsGrupSortides = user.groups.filter(name__in=["sortides"]).exists()
+    fEsGrupSecretaria = user.groups.filter(name__in=["secretaria"]).exists()
     
     potEntrar = fEsGrupSortides and fEsGrupSecretaria
     if not potEntrar:
         raise Http404
 
-    # Solo se puede devolver si el pagament fue realizado
     if not pagament.pagament_realitzat:
         raise Http404
 
@@ -2335,9 +2334,7 @@ def retornarPagament(request, pk):
             try:
                 pagament.pagament_realitzat = False
                 data_actual = datetime.now().strftime("%d/%m/%Y")
-                pagament.observacions = "Retornat - {0} - {1}".format(
-                    data_actual, form.cleaned_data["motiu_devolucio"]
-                )
+                pagament.observacions = "Retornat - {0}".format(data_actual)
                 pagament.save()
                 return HttpResponseRedirect(
                     reverse(
@@ -2464,10 +2461,10 @@ def detallPagament(request, pk, tipus=None):
         filera.append(camp)
 
         # -Efectiu/Retornar--------------------------------------------
-        fEsGrupSecretaria = request.user.groups.filter(
+        fEsGrupSecretaria = user.groups.filter(
             name__in=["secretaria"]
         ).exists()
-        fEsGrupSortides = request.user.groups.filter(name__in=["sortides"]).exists()
+        fEsGrupSortides = user.groups.filter(name__in=["sortides"]).exists()
         
         camp = tools.classebuida()
         

@@ -68,17 +68,6 @@ class RetornarPagamentForm(forms.Form):
     codi_pagament = forms.CharField(
         disabled=True, label="Codi Pagament", required=True
     )
-    motiu_devolucio = forms.CharField(
-        label="Motiu de la devolució",
-        required=True,
-        widget=forms.Textarea(attrs={"cols": 40, "rows": 3}),
-    )
-
-    def clean_motiu_devolucio(self):
-        motiu = self.cleaned_data["motiu_devolucio"]
-        if not motiu or len(motiu.strip()) == 0:
-            raise ValidationError("El motiu de la devolució és obligatori")
-        return motiu
 
 
 TIPUS_INIT = Sortida.TIPUS_PAGAMENT_CHOICES
