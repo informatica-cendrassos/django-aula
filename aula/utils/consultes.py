@@ -135,7 +135,11 @@ def _query_contactes_alumnes_responsables():
     alumnes = (
         Alumne.objects.filter(data_baixa__isnull=True)
         .select_related("grup__curs__nivell")
-        .prefetch_related("responsables")
+        .prefetch_related(
+            "responsables",
+            "grup__tutor_set__professor",
+            "tutorindividualitzat_set__professor",
+        )
     )
 
     rows = []
@@ -155,6 +159,15 @@ def _query_contactes_alumnes_responsables():
                 "localitat_alumne": _text(alumne.localitat),
                 "municipi_alumne": _text(alumne.municipi),
                 "cp_alumne": _text(alumne.cp),
+                "tutor": "; ".join(
+                    sorted(
+                        {
+                            _text(tutor.professor)
+                            for tutor in list(alumne.grup.tutor_set.all())
+                            + list(alumne.tutorindividualitzat_set.all())
+                        }
+                    )
+                ),
                 "correus_unificats": _unique_emails(correus),
                 "telefons_alumne": _text(alumne.get_telefons()),
             }
@@ -580,13 +593,14 @@ CONSULTES_REGISTRY = {
         ],
     },
     "contactes_alumnes_responsables": {
-        "title": "Informació de contacte (alumne + responsables)",
+        "title": "Informació de contacte (alumne + responsables + tutor)",
         "builder": _query_contactes_alumnes_responsables,
         "headers": [
             "ralc",
             "nom",
             "cognoms",
             "grup",
+            "tutor",
             "adreca_alumne",
             "localitat_alumne",
             "municipi_alumne",

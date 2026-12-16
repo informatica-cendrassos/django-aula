@@ -73,7 +73,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - Si no existeix `user_associat` o no hi ha logins, retornar `0` i buit a la data.
   - Excloure alumnes de baixa (`data_baixa` no nul·la) per defecte.
 
-### C02. Contacte unificat sense duplicats (alumne + responsables)
+### C02. Informació de contacte (alumne + responsables+tutor)
 
 - **Slug**: `contactes_alumnes_responsables`
 - **Descripció**: Obtenir correus sense duplicats, adreça i telèfons d'alumne i responsables.
@@ -82,6 +82,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `relacioFamilies.Responsable`
 - **Camps mínims CSV**:
   - `ralc`, `nom`, `cognoms`, `grup`
+  - `tutor`
   - `adreca_alumne`, `localitat_alumne`, `municipi_alumne`, `cp_alumne`
   - `correus_unificats`
   - `telefons_alumne`
@@ -89,6 +90,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `responsable_2_nom`, `responsable_2_telefon`, `responsable_2_correu`
 - **Regles de càlcul**:
   - Excloure alumnes amb `data_baixa` informada.
+  - Mostrar els tutors del grup i els tutors individualitzats de l'alumne, sense duplicats.
   - Construir `correus_unificats` amb conjunt únic de:
     - `alumne.correu`
     - `responsable.correu`

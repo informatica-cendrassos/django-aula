@@ -16,6 +16,7 @@ from aula.apps.presencia.models import (
     EstatControlAssistencia,
     Impartir,
 )
+from aula.apps.tutoria.models import Tutor, TutorIndividualitzat
 from aula.apps.usuaris.models import Professor
 from aula.utils.consultes import (
     CONSULTES_REGISTRY,
@@ -232,6 +233,63 @@ class ConsultesViewsTestCase(TestCase):
         self.assertEqual(
             result,
             "carmen@example.com; shared@example.com; FAMILY@example.com",
+        )
+
+    def test_contact_export_includes_group_and_individual_tutors(self):
+        nivell = Nivell.objects.create(nom_nivell="ESO")
+        curs = Curs.objects.create(
+            nivell=nivell,
+            nom_curs="1",
+            nom_curs_complert="1 ESO",
+            data_inici_curs=date(2026, 9, 1),
+            data_fi_curs=date(2027, 6, 30),
+        )
+        grup = Grup.objects.create(curs=curs, nom_grup="A")
+        grup_individual = Grup.objects.create(curs=curs, nom_grup="B")
+        alumne_grup = Alumne(
+            grup=grup,
+            nom="Anna",
+            cognoms="Serra",
+            data_neixement=date(2012, 1, 1),
+            aruco_marker=1,
+        )
+        alumne_individual = Alumne(
+            grup=grup_individual,
+            nom="Arnau",
+            cognoms="Arias Gironella",
+            data_neixement=date(2012, 2, 1),
+            aruco_marker=2,
+        )
+        Alumne.objects.bulk_create([alumne_grup, alumne_individual])
+        professor_grup = Professor.objects.get(pk=self.user_professor.pk)
+        Tutor.objects.create(professor=professor_grup, grup=grup)
+        user_tutor_individual = User.objects.create_user(
+            username="tutor_individual",
+            first_name="Tutor",
+            last_name="Individual",
+        )
+        user_tutor_individual.groups.add(self.professors_group)
+        professor_individual = Professor.objects.get(pk=user_tutor_individual.pk)
+        TutorIndividualitzat.objects.create(
+            professor=professor_individual, alumne=alumne_individual
+        )
+
+        with patch(
+            "aula.utils.consultes.timezone.now",
+            return_value=datetime(2026, 12, 16, 12, tzinfo=dt_timezone.utc),
+        ):
+            rows = CONSULTES_REGISTRY["contactes_alumnes_responsables"]["builder"]()
+
+        self.assertEqual(len(rows), 2)
+        rows_by_cognoms = {row["cognoms"]: row for row in rows}
+        self.assertEqual(rows_by_cognoms["Serra"]["tutor"], str(professor_grup))
+        self.assertEqual(
+            rows_by_cognoms["Arias Gironella"]["tutor"],
+            str(professor_individual),
+        )
+        self.assertEqual(
+            CONSULTES_REGISTRY["contactes_alumnes_responsables"]["title"],
+            "Informació de contacte (alumne + responsables+tutor)",
         )
 
     def test_aula_cleaning_export_excludes_unchecked_rows(self):
