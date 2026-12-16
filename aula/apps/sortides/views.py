@@ -2237,9 +2237,9 @@ def pagoEfectiu(request, pk):
     sortida = pagament.sortida
     preu = sortida.preu_per_alumne
     alumne = pagament.alumne
-    fEsGrupSecrretaria = request.user.groups.filter(name__in=["secretaria"]).exists()
+    fEsGrupSecretaria = user.groups.filter(name__in=["secretaria"]).exists()
 
-    potEntrar = fEsGrupSecrretaria
+    potEntrar = fEsGrupSecretaria
     if not potEntrar:
         raise Http404
 
@@ -2287,6 +2287,80 @@ def pagoEfectiu(request, pk):
             "form": form,
             "head": "Pagament Efectiu",
             "titol_formulari": "Es realitza el pagament en efectiu d'una activitat programada per pagar online",
+        },
+    )
+
+
+@login_required
+def retornarPagament(request, pk):
+    from aula.apps.sortides.forms import RetornarPagamentForm
+
+    credentials = tools.getImpersonateUser(request)
+    (user, _) = credentials
+
+    pagament = get_object_or_404(Pagament, pk=pk)
+    sortida = pagament.sortida
+    preu = sortida.preu_per_alumne
+    alumne = pagament.alumne
+    
+    # Verificar permisos: usuari ha d'estar a "sortides" i "secretaria"
+    fEsGrupSortides = user.groups.filter(name__in=["sortides"]).exists()
+    fEsGrupSecretaria = user.groups.filter(name__in=["secretaria"]).exists()
+    
+    potEntrar = fEsGrupSortides and fEsGrupSecretaria
+    if not potEntrar:
+        raise Http404
+
+    if not pagament.pagament_realitzat:
+        raise Http404
+
+    codi_pagament = ""
+    if pagament.ordre_pagament:
+        codi_pagament = pagament.ordre_pagament
+        if pagament.observacions:
+            codi_pagament = "{0} - {1}".format(codi_pagament, pagament.observacions)
+
+    if request.method == "POST":
+        form = RetornarPagamentForm(
+            request.POST,
+            initial={
+                "sortida": sortida,
+                "alumne": alumne,
+                "preu": preu,
+                "codi_pagament": codi_pagament,
+            },
+        )
+        if form.is_valid():
+            try:
+                pagament.pagament_realitzat = False
+                data_actual = datetime.now().strftime("%d/%m/%Y")
+                pagament.observacions = "Retornat - {0}".format(data_actual)
+                pagament.save()
+                return HttpResponseRedirect(
+                    reverse(
+                        "sortides__sortides__detall_pagament", kwargs={"pk": sortida.pk}
+                    )
+                )
+            except ValidationError as e:
+                for _, v in e.message_dict.items():
+                    form._errors.setdefault(NON_FIELD_ERRORS, []).extend(v)
+    else:
+        form = RetornarPagamentForm(
+            initial={
+                "sortida": sortida,
+                "alumne": alumne,
+                "preu": preu,
+                "codi_pagament": codi_pagament,
+            }
+        )
+
+    return render(
+        request,
+        "form.html",
+        {
+            "form": form,
+            "head": "Devolució de Pagament",
+            "titol_formulari": "Es retorna el pagament d'una activitat programada",
         },
     )
 
@@ -2342,6 +2416,11 @@ def detallPagament(request, pk, tipus=None):
     capcelera.contingut = "Codi Pagament"
     taula.capceleres.append(capcelera)
 
+    capcelera = tools.classebuida()
+    capcelera.amplade = 20
+    capcelera.contingut = "Accions"
+    taula.capceleres.append(capcelera)
+
     taula.fileres = []
 
     for pagament in SortidaPagament.objects.filter(sortida=sortida).order_by("alumne"):
@@ -2381,21 +2460,29 @@ def detallPagament(request, pk, tipus=None):
         )
         filera.append(camp)
 
-        # -Efectiu--------------------------------------------
-        fEsGrupSecrretaria = request.user.groups.filter(
+        # -Efectiu/Retornar--------------------------------------------
+        fEsGrupSecretaria = user.groups.filter(
             name__in=["secretaria"]
         ).exists()
-        if fEsGrupSecrretaria:
-            camp = tools.classebuida()
-            camp.enllac = (
-                "/sortides/pagoEfectiu/{0}/".format(pagament.pk)
-                if not pagament.pagament_realitzat
-                else None
-            )
-            camp.contingut = (
-                """Pagament/Efectiu""" if not pagament.pagament_realitzat else ""
-            )
-            filera.append(camp)
+        fEsGrupSortides = user.groups.filter(name__in=["sortides"]).exists()
+        
+        camp = tools.classebuida()
+        
+        if fEsGrupSecretaria:
+            if not pagament.pagament_realitzat:
+                camp.enllac = "/sortides/pagoEfectiu/{0}/".format(pagament.pk)
+                camp.contingut = "Pagament/Efectiu"
+            elif fEsGrupSecretaria and fEsGrupSortides:
+                camp.enllac = "/sortides/retornarPagament/{0}/".format(pagament.pk)
+                camp.contingut = "Retornar"
+            else:
+                camp.enllac = None
+                camp.contingut = ""
+        else:
+            camp.enllac = None
+            camp.contingut = ""
+        
+        filera.append(camp)
 
         # --
         taula.fileres.append(filera)

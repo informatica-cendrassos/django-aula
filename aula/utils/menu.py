@@ -506,21 +506,6 @@ def calcula_menu(user, path, sessioImpersonada, request):
                     None,
                     None,
                 ),
-                # amorilla@xtec.cat
-                (
-                    "Indicadors",
-                    "coordinacio_alumnes__indicadors__llistat",
-                    di,
-                    None,
-                    None,
-                ),
-                (
-                    "Llista completa",
-                    "coordinacio_alumnes__llistaAlumnescsv__llistat",
-                    di,
-                    None,
-                    None,
-                ),
             ),
         ),
         # --Coord.Profess.--------------------------------------------------------------------------

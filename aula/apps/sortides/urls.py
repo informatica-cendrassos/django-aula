@@ -308,4 +308,9 @@ urlpatterns = [
         sortides_views.pagoEfectiu,
         name="sortides__sortides__pago_efectiu",
     ),
+    re_path(
+        r"^retornarPagament/(?P<pk>\d+)/$",
+        sortides_views.retornarPagament,
+        name="sortides__sortides__retornar_pagament",
+    ),
 ]

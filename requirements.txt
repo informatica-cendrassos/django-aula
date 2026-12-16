@@ -36,7 +36,7 @@ djangorestframework-simplejwt
 djau-gsuite-email
 crispy-bootstrap3==2024.1
 django-crispy-forms==2.0 ; python_version < '3.9'
-django-crispy-forms==2.3 ; python_version >= '3.9'
+django-crispy-forms==2.5 ; python_version >= '3.9'
 
 
 matplotlib

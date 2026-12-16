@@ -73,7 +73,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - Si no existeix `user_associat` o no hi ha logins, retornar `0` i buit a la data.
   - Excloure alumnes de baixa (`data_baixa` no nul·la) per defecte.
 
-### C02. Contacte unificat sense duplicats (alumne + responsables)
+### C02. Informació de contacte (alumne + responsables+tutor)
 
 - **Slug**: `contactes_alumnes_responsables`
 - **Descripció**: Obtenir correus sense duplicats, adreça i telèfons d'alumne i responsables.
@@ -82,12 +82,15 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `relacioFamilies.Responsable`
 - **Camps mínims CSV**:
   - `ralc`, `nom`, `cognoms`, `grup`
+  - `tutor`
   - `adreca_alumne`, `localitat_alumne`, `municipi_alumne`, `cp_alumne`
   - `correus_unificats`
   - `telefons_alumne`
   - `responsable_1_nom`, `responsable_1_telefon`, `responsable_1_correu`
   - `responsable_2_nom`, `responsable_2_telefon`, `responsable_2_correu`
 - **Regles de càlcul**:
+  - Excloure alumnes amb `data_baixa` informada.
+  - Mostrar els tutors del grup i els tutors individualitzats de l'alumne, sense duplicats.
   - Construir `correus_unificats` amb conjunt únic de:
     - `alumne.correu`
     - `responsable.correu`
@@ -107,6 +110,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `professional`
 - **Regles de càlcul**:
   - Filtre `moment_actuacio__date <= today()`.
+  - Excloure alumnes amb `data_baixa` informada.
   - Mantenir l'ordre cronològic ascendent (`moment_actuacio`).
 
 ### C04. Traçabilitat de passar llista i faltes per alumne
@@ -125,6 +129,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `n_faltes_justificades`
   - `n_faltes_injustificades`
 - **Regles de càlcul**:
+  - Incloure només alumnes amb `data_baixa` nul·la.
   - `n_passa_llista`: controls on `impartir.professor_passa_llista` no és nul.
   - `n_faltes_justificades`: estat `codi_estat='J'`.
   - `n_faltes_injustificades`: estat `codi_estat='F'`.
@@ -229,6 +234,7 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
   - `ralc`
 - **Regles de càlcul**:
   - Filtrar `alumne.foto` buida/nul·la.
+  - Excloure alumnes amb `data_baixa` informada.
   - Si un grup té més d'un tutor, concatenar noms amb `; `.
 
 ### C10. Estat d'aules per impartició (basada en codi facilitat)
@@ -249,6 +255,30 @@ Cada consulta té títol funcional (UI), `slug` tècnic i sortida CSV.
     - `select_related` d'horari/professor/grup/aula/reserva
     - mapatge de `ESTAT_NETEJA_AULA_CHOICES`
   - Ordre: `dia_impartir`, `horari__hora__hora_inici`.
+
+### C11. Alumnes que han assistit avui a classe
+
+- **Slug**: `alumnes_assistents_avui`
+- **Descripció**: Llistar alumnes amb assistència registrada avui i indicar el nombre de classes assistides.
+- **Models principals**:
+  - `alumnes.Alumne`
+  - `presencia.ControlAssistencia`
+  - `presencia.Impartir`
+  - `presencia.EstatControlAssistencia`
+- **Camps mínims CSV**:
+  - `ralc`, `nom`, `cognoms`, `grup`
+  - `n_classes_assistides`
+- **Regles de càlcul**:
+  - Limitar `impartir.dia_impartir` a la data d'avui, segons la timezone del projecte.
+  - Considerar assistència els estats `P` (present), `R` (retard) i `O` (presència reconeguda pels informes del projecte).
+  - Excloure faltes (`F`, `J`), controls sense estat i alumnes de baixa.
+  - Retornar una sola fila per alumne i comptar els controls d'assistència diferents del dia.
+
+### C12. Retards a primera hora
+
+- **Slug**: `retards_primera_hora`
+- **Camps CSV**: `dia`, `grup`, `cognoms_i_nom`, `matèria`, `professor_passa_llista`.
+- **Regles**: una fila per control amb estat `R` d'un alumne actiu, en la franja anomenada `1a HORA` o entre les 14:50 i les 15:50. La data ha de ser entre l'inici i la fi del curs del grup actual de l'alumne i no posterior a avui. Si manca alguna de les dues dates del curs, el control queda exclòs. Ordenació per dia descendent.
 
 ## 5. Requisits de dades i format CSV
 
@@ -340,6 +370,8 @@ Cada `builder(request)` retorna iterable de diccionaris per a CSV.
 8. **C08**: inclou professors sense registre addicional i sense foto.
 9. **C09**: alumnes sense foto amb tutor concatenat si hi ha múltiples tutors.
 10. **C10**: columnes exactes i mapatge d'estat d'aula correcte.
+11. **C11**: només controls d'avui amb estat de presència; una fila per alumne i recompte correcte.
+12. **C12**: retards dins del curs i fins avui, només a les dues franges, amb dades i ordre correctes.
 
 ### 9.5 Tests de format CSV
 
@@ -355,7 +387,7 @@ Cada `builder(request)` retorna iterable de diccionaris per a CSV.
 ## 10. Criteris d'acceptació
 
 - Des d'Admin, un usuari de `direcció` veu l'opció `Consultes`.
-- La pantalla mostra les 10 consultes inicials.
+- La pantalla mostra les 12 consultes disponibles.
 - Cada consulta descarrega un CSV vàlid amb les columnes definides.
 - Permisos i validacions compleixen el patró del projecte.
 - La suite de tests nova/actualitzada passa amb `python manage.py test`.

@@ -164,6 +164,8 @@ La regla és important perquè no només descriu un estat de l'aula, sinó que o
 
 ### 5.2. Regles d'assistència
 
+La consulta de retards a primera hora inclou els controls amb estat `R` de l'alumnat actiu, a la franja `1a HORA` o de 14:50 a 15:50, dins les dates del curs del grup actual i fins al dia d'avui. Si falta alguna data del curs, el control no s'inclou.
+
 Les regles observades a `controlassistencia.py` són molt precises:
 
 - control de dates antigues amb `CUSTOM_PERIODE_MODIFICACIO_ASSISTENCIA`;

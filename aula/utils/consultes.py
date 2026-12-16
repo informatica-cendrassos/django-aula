@@ -1,8 +1,8 @@
 import csv
 import re
-from datetime import timedelta
+from datetime import time, timedelta
 
-from django.db.models import Count, Max, Q
+from django.db.models import Count, F, Max, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -135,7 +135,11 @@ def _query_contactes_alumnes_responsables():
     alumnes = (
         Alumne.objects.filter(data_baixa__isnull=True)
         .select_related("grup__curs__nivell")
-        .prefetch_related("responsables")
+        .prefetch_related(
+            "responsables",
+            "grup__tutor_set__professor",
+            "tutorindividualitzat_set__professor",
+        )
     )
 
     rows = []
@@ -155,6 +159,15 @@ def _query_contactes_alumnes_responsables():
                 "localitat_alumne": _text(alumne.localitat),
                 "municipi_alumne": _text(alumne.municipi),
                 "cp_alumne": _text(alumne.cp),
+                "tutor": "; ".join(
+                    sorted(
+                        {
+                            _text(tutor.professor)
+                            for tutor in list(alumne.grup.tutor_set.all())
+                            + list(alumne.tutorindividualitzat_set.all())
+                        }
+                    )
+                ),
                 "correus_unificats": _unique_emails(correus),
                 "telefons_alumne": _text(alumne.get_telefons()),
             }
@@ -178,9 +191,10 @@ def _query_contactes_alumnes_responsables():
 
 def _query_actuacions_alumnes_fins_avui():
     avui = timezone.now().date()
-    actuacions = Actuacio.objects.filter(moment_actuacio__date__lte=avui).select_related(
-        "alumne__grup__curs__nivell", "professional"
-    )
+    actuacions = Actuacio.objects.filter(
+        moment_actuacio__date__lte=avui,
+        alumne__data_baixa__isnull=True,
+    ).select_related("alumne__grup__curs__nivell", "professional")
 
     rows = []
     for actuacio in actuacions.order_by("moment_actuacio"):
@@ -205,7 +219,11 @@ def _query_actuacions_alumnes_fins_avui():
 def _query_passa_llista_i_faltes_per_alumne():
     stats = {
         row["alumne_id"]: row
-        for row in ControlAssistencia.objects.values("alumne_id").annotate(
+        for row in ControlAssistencia.objects.filter(
+            alumne__data_baixa__isnull=True
+        )
+        .values("alumne_id")
+        .annotate(
             n_controls_total=Count("id"),
             n_passa_llista=Count(
                 "id", filter=Q(impartir__professor_passa_llista__isnull=False)
@@ -235,6 +253,75 @@ def _query_passa_llista_i_faltes_per_alumne():
         rows.append(row)
 
     return rows
+
+
+def _query_alumnes_assistents_avui():
+    avui = timezone.now().date()
+    alumnes = (
+        Alumne.objects.filter(
+            data_baixa__isnull=True,
+            controlassistencia__impartir__dia_impartir=avui,
+            controlassistencia__estat__codi_estat__in=("P", "R", "O"),
+        )
+        .select_related("grup__curs__nivell")
+        .annotate(n_classes_assistides=Count("controlassistencia", distinct=True))
+    )
+
+    rows = []
+    for alumne in alumnes:
+        row = _alumne_base(alumne, include_curs=False)
+        row["n_classes_assistides"] = alumne.n_classes_assistides
+        rows.append(row)
+
+    return rows
+
+
+def _query_retards_primera_hora():
+    avui = timezone.now().date()
+    franges = Q(impartir__horari__hora__nom_franja="1a HORA") | Q(
+        impartir__horari__hora__hora_inici=time(14, 50),
+        impartir__horari__hora__hora_fi=time(15, 50),
+    )
+    controls = (
+        ControlAssistencia.objects.filter(
+            franges,
+            estat__codi_estat="R",
+            alumne__data_baixa__isnull=True,
+            impartir__dia_impartir__lte=avui,
+            impartir__dia_impartir__gte=F("alumne__grup__curs__data_inici_curs"),
+        )
+        .filter(impartir__dia_impartir__lte=F("alumne__grup__curs__data_fi_curs"))
+        .select_related(
+            "alumne__grup__curs",
+            "impartir__horari__assignatura",
+            "impartir__horari__hora",
+            "impartir__professor_passa_llista",
+        )
+        .order_by(
+            "-impartir__dia_impartir",
+            "alumne__grup__curs__nivell__ordre_nivell",
+            "alumne__grup__curs__nom_curs",
+            "alumne__grup__nom_grup",
+            "impartir__horari__hora__hora_inici",
+            "alumne__cognoms",
+            "alumne__nom",
+            "pk",
+        )
+    )
+    return [
+        {
+            "dia": _fmt_date(control.impartir.dia_impartir),
+            "grup": _text(control.alumne.grup),
+            "cognoms_i_nom": f"{control.alumne.cognoms}, {control.alumne.nom}",
+            "matèria": (
+                control.impartir.horari.assignatura.getLongName()
+                if control.impartir.horari.assignatura_id
+                else ""
+            ),
+            "professor_passa_llista": _text(control.impartir.professor_passa_llista),
+        }
+        for control in controls
+    ]
 
 
 def _query_info_activitats_sortides():
@@ -392,9 +479,10 @@ def _query_professorat_sense_foto():
 
 
 def _query_alumnat_sense_foto():
-    alumnes = Alumne.objects.filter(Q(foto__isnull=True) | Q(foto="")).select_related(
-        "grup__curs__nivell"
-    )
+    alumnes = Alumne.objects.filter(
+        Q(foto__isnull=True) | Q(foto=""),
+        data_baixa__isnull=True,
+    ).select_related("grup__curs__nivell")
     tutors = Tutor.objects.select_related("professor", "grup")
     tutors_per_grup = {}
     for tutor in tutors:
@@ -505,13 +593,14 @@ CONSULTES_REGISTRY = {
         ],
     },
     "contactes_alumnes_responsables": {
-        "title": "Informació de contacte (alumne + responsables)",
+        "title": "Informació de contacte (alumne + responsables + tutor)",
         "builder": _query_contactes_alumnes_responsables,
         "headers": [
             "ralc",
             "nom",
             "cognoms",
             "grup",
+            "tutor",
             "adreca_alumne",
             "localitat_alumne",
             "municipi_alumne",
@@ -555,6 +644,22 @@ CONSULTES_REGISTRY = {
             "n_faltes_justificades",
             "n_faltes_injustificades",
         ],
+    },
+    "alumnes_assistents_avui": {
+        "title": "Alumnes que han assistit avui a classe",
+        "builder": _query_alumnes_assistents_avui,
+        "headers": [
+            "ralc",
+            "nom",
+            "cognoms",
+            "grup",
+            "n_classes_assistides",
+        ],
+    },
+    "retards_primera_hora": {
+        "title": "Retards a primera hora",
+        "builder": _query_retards_primera_hora,
+        "headers": ["dia", "grup", "cognoms_i_nom", "matèria", "professor_passa_llista"],
     },
     "info_activitats_sortides": {
         "title": "Fitxa completa d'activitats (sortides)",
